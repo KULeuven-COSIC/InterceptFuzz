@@ -1,6 +1,6 @@
 # Results of the paper's campaigns
 
-The campaigns behind every table and figure of the paper. There are two archives:
+The campaigns behind every table and figure of the paper. There are four archives:
 
 | Archive | Contents | Needed for |
 |---|---|---|
@@ -10,32 +10,15 @@ The campaigns behind every table and figure of the paper. There are two archives
 | `interceptfuzz-raw-aflnet-ports.tar.zst` | the same as `interceptfuzz-raw.tar.zst` for AFLNet-pp and AFLNet-real | measuring their coverage again, triaging their crashes again |
 
 The `-aflnet-ports` archives hold only the added fuzzers and unpack into the same folders
-as the main archives. The archives are not committed (see `.gitignore`). They are attached
-to the GitHub releases of this repository:
-
-| Release | Archives |
-|---|---|
-| [`arxiv-v1`](https://github.com/KULeuven-COSIC/InterceptFuzz/releases/tag/arxiv-v1) | `interceptfuzz-results.tar.gz`, `interceptfuzz-raw.tar.zst` (the campaigns of the [arXiv paper](https://arxiv.org/abs/2611.03709)) |
-| [`aflnet-ports-v1`](https://github.com/KULeuven-COSIC/InterceptFuzz/releases/tag/aflnet-ports-v1) | `interceptfuzz-results-aflnet-ports.tar.gz`, `interceptfuzz-raw-aflnet-ports.tar.zst` |
-
-Download them into this folder:
-
-```bash
-REL=https://github.com/KULeuven-COSIC/InterceptFuzz/releases/download
-wget -P results/ $REL/arxiv-v1/interceptfuzz-results.tar.gz
-wget -P results/ $REL/arxiv-v1/interceptfuzz-raw.tar.zst                        # only to redo measurements
-wget -P results/ $REL/aflnet-ports-v1/interceptfuzz-results-aflnet-ports.tar.gz  # optional
-wget -P results/ $REL/aflnet-ports-v1/interceptfuzz-raw-aflnet-ports.tar.zst     # optional
-```
-
-or, with the GitHub CLI, `gh release download arxiv-v1 -D results/` and
-`gh release download aflnet-ports-v1 -D results/`.
+as the main archives. The archives are not committed (see `.gitignore`). For the review,
+they are available at https://figshare.com/s/34a3bea04926296a6067 (no account needed).
+Download the four files into this folder (`results/`).
 
 Unpack the results archive here and regenerate the tables and figures:
 
 ```bash
 tar -xzf results/interceptfuzz-results.tar.gz -C results/
-tar -xzf results/interceptfuzz-results-aflnet-ports.tar.gz -C results/   # optional
+tar -xzf results/interceptfuzz-results-aflnet-ports.tar.gz -C results/
 ./analysis/make_paper_results.sh results paper_results
 ```
 
@@ -43,7 +26,7 @@ The raw archive is only needed to redo the measurements:
 
 ```bash
 mkdir -p raw && tar --zstd -xf results/interceptfuzz-raw.tar.zst -C raw/
-tar --zstd -xf results/interceptfuzz-raw-aflnet-ports.tar.zst -C raw/            # optional
+tar --zstd -xf results/interceptfuzz-raw-aflnet-ports.tar.zst -C raw/
 ```
 
 ## Campaigns
