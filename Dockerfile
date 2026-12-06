@@ -82,4 +82,7 @@ COPY common /workspace/common
 # Crash triage (ASan replay, signature assignment)
 COPY analysis/crashes /workspace/analysis/crashes
 
+# Scripts lose their executable bit in a zip download of the repository
+RUN find /workspace/fuzzers /workspace/common /workspace/analysis -name '*.sh' -exec chmod +x {} +
+
 CMD ["/bin/bash"]

@@ -36,6 +36,9 @@ To regenerate everything at once:
 
 ## Crash signatures
 
+`experiments/triage_crashes.sh` runs all of the steps below for every run in a folder (see
+"After the campaigns" in the main README). The individual steps:
+
 `crashes/dedup_crashes.py` replays crashing inputs on a target binary and assigns each to a
 signature with the rule files in `crashes/`. It writes the `crash_summary.json` that
 `crash_tables.py` reads.

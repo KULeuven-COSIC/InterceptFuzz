@@ -16,7 +16,7 @@ that reach the DNS-SD server (more than 5 branches in dnssd_server.cpp).
 """
 import gzip, json, glob, collections, statistics as st, re, sys, os
 from decimal import Decimal, ROUND_HALF_UP
-from common import OT as OT_REL, FUZZERS, runs, find, root_arg
+from common import OT as OT_REL, FUZZERS, runs, find, load_json, root_arg
 
 root = root_arg(sys.argv)
 OT = os.path.join(root, OT_REL)
@@ -34,10 +34,10 @@ FILES = ['coap/coap.cpp', 'meshcop/secure_transport.cpp', 'thread/address_resolv
 def load(sub):
   out = []
   for run in runs(OT, sub):
-    f = find(run, 'coverage.json.gz')
+    f = find(run, 'coverage.json')   # also finds coverage.json.gz
     if f is None:
-      raise SystemExit(f'{run}: no coverage.json.gz')
-    d = json.load(gzip.open(f))
+      raise SystemExit(f'{run}: no coverage.json(.gz)')
+    d = load_json(f)
     tot = 0; dirs = collections.Counter(); fil = collections.Counter(); brs = set()
     for F in d['files']:
       path = F['file']; m = re.match(r'src/core/([^/]+)/', path); dk = m.group(1) if m else 'other'

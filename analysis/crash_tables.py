@@ -66,14 +66,17 @@ print('=== Table III (OpenThread Nexus) ===')
 per = {}
 for f, sub in FUZZERS['OpenThread Nexus'].items():
     R = [first_exposure(x) for x in runs(ot, sub)]
-    per[f] = [len([c for c in s if c in OT_SIG]) for s in R]
     print(f'-- {f} ({len(R)} runs)')
+    if not R:
+        continue   # no campaigns of this fuzzer
+    per[f] = [len([c for c in s if c in OT_SIG]) for s in R]
     for sig in OT_SIG:
         v = [s[sig] for s in R if sig in s]
         tte = f'median TTE {st.median(v):.1f} h' if v else ''
         print(f'   {sig}: {len(v)}/{len(R)} campaigns  {tte}')
     print(f'   signatures per campaign: median {fmt(st.median(per[f]))} [{min(per[f])}--{max(per[f])}], total exposures {sum(per[f])}')
-print(f'   InterceptFuzz vs Concat, signatures per campaign: p {pfmt(mannwhitney_p(per["InterceptFuzz"], per["Concat"]))}')
+if 'InterceptFuzz' in per and 'Concat' in per:
+    print(f'   InterceptFuzz vs Concat, signatures per campaign: p {pfmt(mannwhitney_p(per["InterceptFuzz"], per["Concat"]))}')
 
 print('\n=== Table IV (ns-3) ===')
 for tgt in ('ns-3 Wi-Fi', 'ns-3 LTE'):
@@ -81,13 +84,19 @@ for tgt in ('ns-3 Wi-Fi', 'ns-3 LTE'):
     cnt = {}
     for f, sub in FUZZERS[tgt].items():
         C = [categories(x) for x in runs(os.path.join(root, TARGETS[tgt]), sub)]
+        if not C:
+            print(f'   {f:14} 0 runs'); continue
         cnt[f] = [len(c) for c in C]
         print(f'   {f:14} all campaigns {len(set().union(*C))}, per campaign {med_range(cnt[f], half_up=False)}')
     for b in ('Concat', 'AFLNet'):
+        if 'InterceptFuzz' not in cnt or b not in cnt:
+            continue
         print(f'   InterceptFuzz vs {b}: p {pfmt(mannwhitney_p(cnt["InterceptFuzz"], cnt[b]))}, A12 = {a12(cnt["InterceptFuzz"], cnt[b]):.2f}')
 
 print('\n=== Table VI (signature columns, OpenThread Nexus) ===')
 for k, rel in SETTINGS.items():
     C = [categories(x) & set(OT_SIG) for x in runs(ot, rel)]
+    if not C:
+        print(f'   {k:4} 0 runs'); continue
     n = [len(c) for c in C]
     print(f'   {k:4} per campaign {med_range(n, half_up=False)}, all campaigns {len(set().union(*C))}')

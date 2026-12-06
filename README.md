@@ -22,16 +22,18 @@ patched targets, and everything needed to rerun the evaluation in Docker.
   - about 15 GB for the three images (base 7.2 GB, OpenThread +1.8 GB, ns-3 +2.8 GB)
   - about 2 GB for each campaign running at the same time (the target builds inside its container)
   - room for the results
-- Two cores per campaign. The paper runs every configuration 10 times.
+- Two cores per campaign. The paper runs every configuration 10 times, i.e. 60 campaigns of
+  24 h on OpenThread and 30 campaigns of 10 h per ns-3 protocol (see below for running them in parallel).
 
 ## Getting the code
 
-The LibAFL components AFLNet builds on are a git submodule:
+Clone the repository, or download it as a zip archive and unpack it. Everything is in the
+repository; there are no submodules (`third_party/` holds the LibAFL components AFLNet builds on).
+
+A zip archive does not keep the executable bit of the scripts. After unpacking it, run once:
 
 ```bash
-git clone --recursive <repository URL> InterceptFuzz
-# or, in an existing clone:
-git submodule update --init
+find . -name '*.sh' -exec chmod +x {} +
 ```
 
 ## Building the images
@@ -47,8 +49,8 @@ The images are:
 - `interceptfuzz-base`: Ubuntu 22.04, clang-18, AFL++ `247e8241`, Rust, the AFLNet (LibAFL) binary, and the InterceptFuzz library.
 - `interceptfuzz-openthread` and `interceptfuzz-ns-3-dev`: the target sources, with one patched tree per fuzzer plus a coverage tree and an AddressSanitizer tree.
 
-The targets themselves are compiled when a campaign starts (`-b`). A shared ccache in
-`.ccache/` makes later builds fast.
+The targets themselves are compiled when a campaign starts. Containers are removed after
+each campaign, so always pass `-b`. A shared ccache in `.ccache/` makes later builds fast.
 
 ## Running a campaign
 
@@ -81,62 +83,127 @@ first, unmodified run.
 ## Reproducing the paper's experiments
 
 `experiments/run_experiments.sh` runs every configuration of a target one after another on
-the given cores. Start one instance per core pair to run campaigns in parallel:
+the given cores:
+
+- OpenThread (BOTH), 24 h: InterceptFuzz {5,10} iterations x {linear,uniform}, Concat, AFLNet (6 configurations)
+- ns-3 (Wi-Fi, LTE), 10 h: InterceptFuzz 5 iterations linear, Concat, AFLNet (3 configurations)
+
+`-n` sets the number of repetitions, `-f <fuzzer>` restricts the queue to one fuzzer, and
+`-T` changes the campaign length. One instance runs one campaign at a time, so a full
+queue takes long: `-n 10` is 60 days for OpenThread and 12.5 days per ns-3 protocol.
+Start several instances on disjoint core pairs, each with a share of the repetitions:
 
 ```bash
-# OpenThread (BOTH), 24 h:
-#   InterceptFuzz {5,10} iterations x {linear,uniform}, Concat, AFLNet
-./experiments/run_experiments.sh -t openthread -C 0-1 -n 10
+# OpenThread: 10 repetitions on 10 core pairs (6 days)
+for i in 0 1 2 3 4 5 6 7 8 9; do
+    ./experiments/run_experiments.sh -t openthread -C $((2*i))-$((2*i+1)) -n 1 &
+    sleep 5   # run folders are named by their start time
+done
 
-# ns-3, 10 h: InterceptFuzz 5 iterations x {linear,uniform}, Concat, AFLNet
-./experiments/run_experiments.sh -t ns-3-dev -p WIFI -C 2-3 -n 10
-./experiments/run_experiments.sh -t ns-3-dev -p LTE  -C 4-5 -n 10
+# ns-3: one queue per protocol, or split them the same way
+./experiments/run_experiments.sh -t ns-3-dev -p WIFI -C 20-21 -n 10 &
+./experiments/run_experiments.sh -t ns-3-dev -p LTE  -C 22-23 -n 10 &
 ```
-
-`-n` sets the number of repetitions. `-f <fuzzer>` restricts the run to one fuzzer.
 
 ## Results
 
 Each campaign writes to `runs/<target>/<ROLE|PROTOCOL>/<seconds>s/<fuzzer>/[<n>_iter/<strategy>/]run_<timestamp>/`.
-A run directory contains:
+For InterceptFuzz, the files are one level deeper, in `run_<timestamp>/<harness binary>/RUN_<timestamp>/`.
+A run contains:
 
-- `statistics.json`: line, function and branch coverage per iteration, the number of states, and execution counts.
-- `coverage_over_time.csv`: coverage of the coverage build over the campaign.
-- `replayable_queue/`: all generated inputs in a replayable format, named by discovery time.
-- crashes, when there are any.
-- the fuzzer's own output (`fuzzer_stats`, queue, …).
+- `statistics.json`: final line, function and branch coverage, the number of states, and execution counts (InterceptFuzz: per iteration).
+- `replayable_queue/`: all generated inputs in a replayable format, named by discovery time
+  (InterceptFuzz: also `replayable_queue_before_minimize/`, the queue before each iteration's minimization).
+- `replayable_crashes/`: the crashing inputs, when there are any.
+- the fuzzer's own output (`fuzzer_stats`, queue, …; for Concat in `default/`, its coverage log in `logs/`).
 
 Coverage is measured with gcov/gcovr on a separate uninstrumented build (`*-cov`). Each
-input is replayed there, so all fuzzers are measured the same way.
+input is replayed there, so all fuzzers are measured the same way. A campaign measures only
+its final coverage; the coverage over time is measured afterwards (next section).
 
-To collect the coverage of finished runs again (for example with other gcovr options):
+## After the campaigns
+
+These steps turn finished campaigns into the data the analysis reads, as for the paper's
+campaigns. Run them from the repository root after all campaigns of a folder have finished.
+
+**1. Coverage over time** (Fig. 3, the coverage-over-time numbers). `recollect_coverage.sh`
+replays the queue of every run below a folder on the coverage build, one container per
+run, and writes `coverage_over_time.csv` with a sample every 60 s of fuzzing time (`-T 60`).
+`-j` also writes the full gcovr report (`coverage.json`), which `analysis/coverage_breakdown.py`
+needs (Table IX, OpenThread). For InterceptFuzz, the replay also needs the campaign length
+(`-D`) and the time split (`-d`), so it runs per configuration. On ns-3, crashing inputs
+are left out of the replay (`-X`).
 
 ```bash
-./experiments/recollect_coverage.sh -t openthread -d runs/openthread/BOTH/86400s/concat -c 0-7 -- -r BOTH -b
-./experiments/recollect_coverage.sh -t ns-3-dev -d runs/ns-3-dev/WIFI/36000s/aflnet -c 0-7 -- -p WIFI -b
+# OpenThread
+for f in concat aflnet; do
+    ./experiments/recollect_coverage.sh -t openthread -d runs/openthread/BOTH/86400s/$f -c 0-7 -- -r BOTH -b -T 60 -j
+done
+for n in 5 10; do for d in linear uniform; do
+    ./experiments/recollect_coverage.sh -t openthread -d runs/openthread/BOTH/86400s/interceptfuzz/${n}_iter/$d -c 0-7 \
+        -- -r BOTH -b -T 60 -D 86400 -d $d -j
+done; done
+
+# ns-3 (the same for LTE with -p LTE)
+for f in concat aflnet; do
+    ./experiments/recollect_coverage.sh -t ns-3-dev -d runs/ns-3-dev/WIFI/36000s/$f -c 0-7 -- -p WIFI -b -T 60 -X
+done
+./experiments/recollect_coverage.sh -t ns-3-dev -d runs/ns-3-dev/WIFI/36000s/interceptfuzz/5_iter/linear -c 0-7 \
+    -- -p WIFI -b -T 60 -D 36000 -d linear -X
 ```
 
-InterceptFuzz records the final coverage of a campaign. To get the cumulative coverage
-after each iteration (written to `iter_XX/artifacts/coverage_before_minimize.txt` and picked
-up by `statistics.json`), run inside the target image:
+**2. Coverage per InterceptFuzz iteration** (an epoch in the paper; coverage column of Tables V,
+VII, VIII). A campaign records only the final coverage. This replays the inputs of
+iterations 1..k cumulatively and adds the coverage after each iteration to `statistics.json`:
 
 ```bash
-docker run --rm -v "$PWD/runs/openthread:/workspace/results" --entrypoint bash interceptfuzz-openthread -c \
-  "./build_openthread.sh -f coverage && \
-   /workspace/fuzzers/interceptfuzz/scripts/collect_iteration_coverage.sh openthread /workspace/results/<path to RUN_* dir> && \
-   python3 /workspace/common/analyze_fuzz_iteration.py /workspace/results/<path to RUN_* dir>"
+# OpenThread
+docker run --rm -v "$PWD/runs/openthread:/workspace/results" -v "$PWD/.ccache:/root/.cache/ccache" \
+    --entrypoint bash interceptfuzz-openthread -c '
+    ./build_openthread.sh -f coverage
+    for r in /workspace/results/BOTH/86400s/interceptfuzz/*/*/run_*/*/RUN_*; do
+        /workspace/fuzzers/interceptfuzz/scripts/collect_iteration_coverage.sh openthread "$r"
+        python3 /workspace/common/analyze_fuzz_iteration.py "$r"
+    done'
+
+# ns-3 (the same for LTE)
+docker run --rm -v "$PWD/runs/ns-3-dev:/workspace/results" -v "$PWD/.ccache:/root/.cache/ccache" \
+    --entrypoint bash interceptfuzz-ns-3-dev -c '
+    ./build_ns-3-dev.sh -f coverage -p WIFI
+    for r in /workspace/results/WIFI/36000s/interceptfuzz/*/*/run_*/*/RUN_*; do
+        /workspace/fuzzers/interceptfuzz/scripts/collect_iteration_coverage.sh ns-3-dev "$r"
+        python3 /workspace/common/analyze_fuzz_iteration.py "$r"
+    done'
 ```
+
+**3. Crash signatures** (Tables III, IV). `triage_crashes.sh` replays the non-minimized
+queue of every run on the AddressSanitizer build, collects the crashing inputs of the
+campaign and of that replay in `all_crashes/`, and assigns them to signatures
+(`crash_summary.json`, see `analysis/README.md`):
+
+```bash
+./experiments/triage_crashes.sh -t openthread -d runs/openthread/BOTH/86400s -C 0-1
+./experiments/triage_crashes.sh -t ns-3-dev -p WIFI -d runs/ns-3-dev/WIFI/36000s -C 2-3
+./experiments/triage_crashes.sh -t ns-3-dev -p LTE  -d runs/ns-3-dev/LTE/36000s  -C 4-5
+```
+
+**4. Tables and figures**: `./analysis/make_paper_results.sh runs my_results` (next section).
 
 ## Reproducing the tables and figures
 
 The campaigns of the paper are published as archives (see `results/README.md`).
 `analysis/` regenerates every table and Fig. 3 from them, and works the same way on
-your own campaigns in `runs/`:
+your own campaigns in `runs/` once the steps of the previous section are done:
 
 ```bash
 ./analysis/make_paper_results.sh results paper_results   # the paper's campaigns
 ./analysis/make_paper_results.sh runs    my_results      # your campaigns
 ```
+
+The analysis reads the campaign lengths of the paper (`86400s/` for OpenThread, `36000s/`
+for ns-3), so campaigns with another `-T` are not picked up. Targets, fuzzers and InterceptFuzz
+settings without campaigns are left out of Tables II–IV and VI; a table or figure that
+cannot be made from the campaigns at hand is skipped and listed at the end.
 
 ## Repository layout
 
@@ -149,12 +216,12 @@ fuzzers/
   aflnet/          AFLNet on LibAFL (Rust)
 common/            coverage replay (gcovr), run statistics, coverage re-collection
 third_party/
-  butterfly/       LibAFL components for stateful fuzzing (git submodule)
+  butterfly/       LibAFL components for stateful fuzzing (butterfly 0.3.1, MIT, ported to LibAFL 0.15.2)
   netfuzzbench-common/   packet-sequence input and mutators for LibAFL
 targets/
   openthread/      Dockerfile, build/run scripts, initial FSM, patches per fuzzer
   ns-3-dev/        same for ns-3 (Wi-Fi and LTE)
-experiments/       campaign queue and coverage re-collection used for the paper
+experiments/       campaign queue, coverage re-collection and crash triage used for the paper
 analysis/          tables and figures of the paper, crash triage (crashes/)
 results/           the paper's campaigns (downloaded, see results/README.md)
 ```

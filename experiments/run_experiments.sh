@@ -4,7 +4,7 @@
 #
 #   OpenThread (role BOTH), 24 h:  InterceptFuzz {5,10} iterations x {linear,uniform},
 #                                  Concat, AFLNet
-#   ns-3 (WIFI / LTE), 10 h:       InterceptFuzz 5 iterations x {linear,uniform},
+#   ns-3 (WIFI / LTE), 10 h:       InterceptFuzz 5 iterations linear,
 #                                  Concat, AFLNet
 #
 # Each campaign runs in its own container (run_docker.sh) and builds the targets
@@ -72,7 +72,6 @@ case "$TARGET" in
         TARGET_ARGS=(-p "$PROTOCOL")
         CONFIGURATIONS=(
             "interceptfuzz 5 linear"
-            "interceptfuzz 5 uniform"
             "concat"
             "aflnet"
         )
