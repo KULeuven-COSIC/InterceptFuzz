@@ -17,6 +17,10 @@ print('=== Table II ===')
 for tgt, rel in TARGETS.items():
     data = {f: [final_stats(x) for x in runs(os.path.join(root, rel), sub)] for f, sub in all_fuzzers(root, tgt).items()}
     print(f'-- {tgt} ({", ".join(f"{f}: {len(v)} runs" for f, v in data.items())})')
+    data = {f: v for f, v in data.items() if v}   # fuzzers without campaigns are left out
+    if 'InterceptFuzz' not in data:
+        print('  no InterceptFuzz campaigns, skipped')
+        continue
     ifb = [d['branches'] for d in data['InterceptFuzz']]
     for f, v in data.items():
         cells = []
@@ -37,5 +41,7 @@ print('\n=== Table VI (coverage columns, OpenThread Nexus) ===')
 ot = os.path.join(root, OT)
 cov = {k: [final_stats(x)['branches'] for x in runs(ot, rel)] for k, rel in SETTINGS.items()}
 for k, v in cov.items():
-    extra = '' if k == '5L' else f'  p {pfmt(mannwhitney_p(cov["5L"], v))}, A12 = {a12(cov["5L"], v):.2f}'
+    if not v:
+        print(f'  {k:4} 0 runs'); continue
+    extra = '' if k == '5L' or not cov['5L'] else f'  p {pfmt(mannwhitney_p(cov["5L"], v))}, A12 = {a12(cov["5L"], v):.2f}'
     print(f'  {k:4} {len(v)} runs  branches {med_range(v)}{extra}')
