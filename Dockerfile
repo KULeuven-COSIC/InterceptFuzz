@@ -100,4 +100,7 @@ RUN cd /workspace/fuzzers/aflnet-pp && \
     rm -rf aflpp && \
     ./build_aflnet_pp.sh
 
+# Scripts lose their executable bit in a zip download of the repository
+RUN find /workspace/fuzzers /workspace/common /workspace/analysis -name '*.sh' -exec chmod +x {} +
+
 CMD ["/bin/bash"]
